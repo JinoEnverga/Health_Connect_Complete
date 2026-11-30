@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { isActive, statusMeta, formatDay, formatTimestamp, formatSlot, manilaToday } from '../../lib/queue'
 import { postSystemMessage, SYSTEM, FEE_PREFIX, formatFee } from '../../lib/chatSystem'
 import { displayName, initialsOf } from '../../lib/names'
+import { missedPointPassed } from '../../lib/slots'
 
 const TABS = ['All', 'Upcoming', 'Completed', 'Cancelled']
 const PAGE_SIZE = 8
@@ -268,8 +269,9 @@ export default function DoctorAppointments() {
                 className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}>
                 <XCircle className="w-3.5 h-3.5"/> Cancel
               </button>
-              <button onClick={() => updateStatus(a.id, 'no_show')} disabled={busy}
-                className={`${btn} text-gray-500 hover:bg-gray-100`}>
+              <button onClick={() => updateStatus(a.id, 'no_show')} disabled={busy || !missedPointPassed(a)}
+                title={missedPointPassed(a) ? undefined : 'Available 1 hour after the appointment time'}
+                className={`${btn} text-gray-500 hover:bg-gray-100 disabled:hover:bg-transparent`}>
                 <UserX className="w-3.5 h-3.5"/> No Show
               </button>
             </>

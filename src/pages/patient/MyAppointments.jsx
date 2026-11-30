@@ -7,6 +7,7 @@ import {
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { isActive, statusMeta, estimateWindow, manilaToday, formatDate, formatSlot, formatDateTime } from '../../lib/queue'
+import { missedPointPassed } from '../../lib/slots'
 
 const TABS = ['All', 'Upcoming', 'Completed', 'Cancelled']
 const PAGE_SIZE = 8
@@ -168,7 +169,9 @@ export default function MyAppointments() {
               const live     = isActive(a.status)
               const isToday  = a.appointment_date === today
               const canJoin  = live && a.appointment_date <= today
-              const canCancel = ['upcoming', 'waiting'].includes(a.status)
+              // Same rule as mobile: cancellable until it turns Missed (1 h after
+              // the start, or once the date has passed).
+              const canCancel = ['upcoming', 'waiting'].includes(a.status) && !missedPointPassed(a)
               const expanded = open === a.id
               return (
                 <div key={a.id}>

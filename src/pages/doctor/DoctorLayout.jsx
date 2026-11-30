@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { Outlet, NavLink, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard, Calendar, FileText, ClipboardList,
-  User, LogOut, Menu, CheckCircle, Video, CalendarClock
+  User, LogOut, Menu, CheckCircle, Video
 } from 'lucide-react'
 import { useAuth } from '../../contexts/AuthContext'
 import TelemedicineLogo from '../../components/TelemedicineLogo'
@@ -12,7 +12,6 @@ import DoorbellBanner from '../../components/doctor/DoorbellBanner'
 const nav = [
   { to: '/doctor/dashboard',     icon: LayoutDashboard, label: 'Dashboard' },
   { to: '/doctor/appointments',  icon: Calendar,        label: 'Appointments' },
-  { to: '/doctor/availability',  icon: CalendarClock,   label: 'Availability' },
   { to: '/doctor/teleconsultation', icon: Video,        label: 'Teleconsultation' },
   { to: '/doctor/prescribe',     icon: FileText,        label: 'Issue Prescription' },
   { to: '/doctor/prescriptions', icon: ClipboardList,   label: 'All Prescriptions' },

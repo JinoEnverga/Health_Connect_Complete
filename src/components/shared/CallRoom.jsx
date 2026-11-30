@@ -8,6 +8,7 @@ import { logCallEvent, logCallLeaveOnUnload } from '../../lib/callLog'
 import CallQueueControls from '../doctor/CallQueueControls'
 import { useAuth } from '../../contexts/AuthContext'
 import { postSystemMessage, SYSTEM, formatCallDuration, isFeeLine, FEE_PREFIX } from '../../lib/chatSystem'
+import { manilaToday } from '../../lib/queue'
 
 const STATUS_LABEL = {
   waiting:      'Waiting for the other person...',
@@ -86,6 +87,14 @@ export default function CallRoom({ appointment, user, isDoctor, onBack, onOpenAp
     if (call.ended_by === user.id) {
       if (call.status === 'ended') await say(SYSTEM.callEnded(formatCallDuration(call.duration_seconds)))
       else if (call.status === 'cancelled') await say(SYSTEM.missedCall)
+    }
+    // Shared rule with mobile: when the DOCTOR ends a call the other person
+    // joined ('ended', not 'cancelled'), the booking is completed, if its date
+    // is today or earlier (Manila). Queue spots can only complete from
+    // in_progress. "Mark Completed" stays as a manual backup.
+    if (isDoctor && call.ended_by === user.id && call.status === 'ended' && appointment.appointment_date <= manilaToday()) {
+      await supabase.from('appointments').update({ status: 'completed' })
+        .eq('id', appointment.id).in('status', ['upcoming', 'in_progress'])
     }
   }
 

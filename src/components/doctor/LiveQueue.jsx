@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ListOrdered, PlayCircle, CheckCircle2, UserX, Video, Clock, CalendarPlus, RefreshCw } from 'lucide-react'
+import { ListOrdered, PlayCircle, CheckCircle2, UserX, Video, Clock, RefreshCw } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { manilaToday, formatRange, formatTimestamp, blockPhase, statusMeta } from '../../lib/queue'
 import { postSystemMessage, SYSTEM } from '../../lib/chatSystem'
@@ -119,22 +119,9 @@ export default function LiveQueue({ doctorId }) {
     return <div className="card animate-pulse h-40 bg-gray-50"/>
   }
 
-  if (blocks.length === 0) {
-    return (
-      <div className="card flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
-        <div className="w-12 h-12 bg-doctor-50 rounded-xl flex items-center justify-center shrink-0">
-          <ListOrdered className="w-6 h-6 text-doctor-600"/>
-        </div>
-        <div className="flex-1">
-          <p className="font-bold text-gray-900">No availability blocks today</p>
-          <p className="text-sm text-gray-500">Open a time block so patients can join your queue.</p>
-        </div>
-        <button onClick={() => navigate('/doctor/availability')} className="btn-primary-doctor px-4 py-2 text-sm">
-          <CalendarPlus className="w-4 h-4"/> Set Availability
-        </button>
-      </div>
-    )
-  }
+  // Booking now uses 30-minute slots (src/lib/slots.js); this panel only
+  // appears for a doctor who still has a queue block today.
+  if (blocks.length === 0) return null
 
   const overrunBy = current && block ? minutesSince(current.started_at) - block.avg_minutes_per_patient : 0
 

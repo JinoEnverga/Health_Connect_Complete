@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { PlayCircle, CheckCircle2, UserX, FileText, ChevronRight } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { statusMeta, manilaToday } from '../../lib/queue'
+import { missedPointPassed } from '../../lib/slots'
 import { postSystemMessage, SYSTEM } from '../../lib/chatSystem'
 
 const APPT_SELECT = '*, patient:profiles!appointments_patient_id_fkey(first_name, last_name, email)'
@@ -148,7 +149,11 @@ export default function CallQueueControls({ appointment, onEndCall, onOpenNext }
           {/* In consultation (queue) or open slot appointment: finish */}
           {((isQueue && appt.status === 'in_progress') || (!isQueue && !done)) && (
             <>
-              <button onClick={() => finish('no_show', isQueue ? 'in_progress' : null)} disabled={acting}
+              {/* Slot bookings: no-show only once it would turn Missed anyway
+                  (1 h after the start), as agreed with mobile. */}
+              <button onClick={() => finish('no_show', isQueue ? 'in_progress' : null)}
+                disabled={acting || (!isQueue && !missedPointPassed(appt))}
+                title={!isQueue && !missedPointPassed(appt) ? 'Available 1 hour after the appointment time' : undefined}
                 className="btn-outline text-sm px-3 py-2 disabled:opacity-50">
                 <UserX className="w-4 h-4"/> No-show
               </button>

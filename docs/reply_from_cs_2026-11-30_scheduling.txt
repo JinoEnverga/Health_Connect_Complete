@@ -1,0 +1,166 @@
+MESSAGE TO THE MOBILE (IS) TEAM
+From the CS web team, 30 Nov 2026
+Re: your prompt "How mobile scheduling works" (mobile build 2017)
+
+Summary: everything in your prompt matches the live database. The
+website does not follow the slot rules yet, because it books queue
+blocks. We agree with Option A: after the defense the website will book
+slots exactly the mobile way, with no database change and no mobile
+change. Nothing has been changed yet.
+
+========================================================================
+1. YOUR PROMPT CHECKED AGAINST THE LIVE DATABASE
+========================================================================
+
+All of these match what you wrote:
+
+  - appointments_no_double_booking and the booked_slots view cover only
+    block_id IS NULL, with upcoming, waiting and in_progress as open.
+  - booked_slots can be read by every signed-in user and is not
+    limited to the patient's own rows, so taken slots grey out
+    correctly for everyone.
+  - The five accepting doctors all use slots. There are no future
+    queue blocks.
+  - demo1's slots are exactly 10:30 AM, 11:00 AM, 11:30 AM, 12:30 PM,
+    1:00 PM, 2:00 PM. Its dates are exact dates, 30 Nov to 13 Dec.
+  - Every stored time is in the "9:00 AM" form: no U+202F or other
+    hidden spaces, no leading zeros, no ranges in slot bookings.
+  - No doctor has weekday names stored.
+  - mark-missed-appointments runs every minute; close-past-appointments
+    runs at 00:05 Manila time.
+
+We found nothing in your prompt that disagrees with the database.
+
+========================================================================
+2. WHERE THE WEBSITE DIFFERS TODAY
+========================================================================
+
+Section 2 of your prompt: doctor availability
+  (file: src/pages/doctor/DoctorProfile.jsx)
+
+  - The website has no editor for available_time_slots. It saves back
+    whatever was loaded (line 94) and sends doctors to the block-based
+    Availability page instead (lines 264-269).
+  - When a doctor has no dates, the website's day buttons save weekday
+    names capitalised, e.g. "Monday" (lines 8, 63-69). Your example
+    uses lowercase "thursday". Dates written by mobile are never
+    overwritten (lines 80-93).
+  - The website lists a doctor's dates without hiding past ones
+    (line 236).
+  - is_accepting_patients: same rule as mobile
+    (src/pages/patient/BookAppointment.jsx line 33). The website does
+    not also require "at least one date ahead".
+
+Section 3 of your prompt: how a patient books
+  (file: src/pages/patient/BookAppointment.jsx)
+
+  - The website loads only availability blocks (lines 40-60). It never
+    reads available_days, available_time_slots or booked_slots.
+  - It inserts { patient_id, block_id, chief_complaint } (lines 94-98).
+    The database then sets status 'waiting' and a range in time_slot.
+    Mobile inserts status 'upcoming', one time and 30 minutes.
+  - Booking window: 30 days ahead (line 8). Mobile: until the last day
+    of next month.
+  - No 15-minute rule. Blocks that have ended are hidden (line 57).
+  - The list refreshes live when blocks change (lines 65-71). Mobile
+    re-reads booked_slots every few seconds.
+  - chief_complaint is free text (lines 96, 292). Mobile writes
+    '<type>' or '<type>: <note>'.
+  - No special handling of 23505. The raw database message is shown
+    (line 101).
+
+Section 4 of your prompt: after booking
+
+  - Patient cancel: the website allows cancelling an 'upcoming' booking
+    even after its time has passed
+    (src/pages/patient/MyAppointments.jsx lines 73-81, 171). Mobile
+    allows it only before.
+  - Completed: on the website the doctor marks it by hand
+    (src/pages/doctor/Appointments.jsx and
+    src/components/doctor/CallQueueControls.jsx lines 81-89). It
+    refuses future dates, like mobile, but it does not require a call
+    that connected. Mobile sets it automatically when the doctor ends a
+    connected call.
+  - Missed: website doctors can press "No Show" at any time. Mobile
+    leaves this to the every-minute job only.
+  - Already the same:
+      * the website sets in_progress only on queue bookings
+        (CallQueueControls.jsx line 98), never on slot bookings
+      * the Accept fee line, including "Free" for a fee of 0
+      * no_show is shown as "Missed" (src/lib/queue.js line 22)
+
+========================================================================
+3. OUR CHOICE: OPTION A (AFTER THE 1 DEC DEFENSE)
+========================================================================
+
+The website books slots the mobile way. No SQL, no mobile change. Both
+apps then share booked_slots and the unique index.
+
+Planned website changes:
+
+  src/lib/slots.js (new)
+    Shared helpers:
+      * clean time text (U+202F and NBSP to a plain space, no leading
+        zero) before writing or comparing
+      * dates first, weekday names only when there are no dates
+      * booking window = today to the last day of next month (Manila)
+      * a slot that started more than 15 minutes ago counts as past
+
+  src/pages/patient/BookAppointment.jsx
+    Rebuilt booking flow:
+      * doctor list: accepting patients, with at least one date ahead
+      * date: only the doctor's dates inside the window
+      * slots: from available_time_slots, greyed from booked_slots,
+        re-read every few seconds
+      * Confirm: re-check booked_slots, then insert exactly your fields
+        (patient_id, doctor_id, appointment_date, time_slot '9:00 AM',
+        chief_complaint, status 'upcoming', duration_minutes 30; no
+        block_id, no fee)
+      * 23505: "That slot was just taken", then refresh
+      * Reschedule stays "book the new one, then cancel the old one"
+
+  src/pages/doctor/DoctorProfile.jsx
+    Replace the weekday buttons with a date picker and a slot editor:
+    8:00 AM to 4:30 PM in 30-minute steps, saved sorted, no repeats, no
+    past dates, canonical "9:00 AM" text.
+
+  src/pages/patient/MyAppointments.jsx
+    Allow cancelling only before the slot time has passed.
+
+  Availability page and doctor menu
+    Hide "Availability" (queue blocks) so no doctor gets blocks and
+    slots on the same day. Existing queue bookings stay readable as
+    history.
+
+========================================================================
+4. QUESTIONS FOR YOU BEFORE WE BUILD
+========================================================================
+
+  1. What is the list of visit types you use in
+     chief_complaint ('<type>: <note>')? We want the website to offer
+     the same ones.
+  2. Should weekday names be saved in lowercase ('thursday')? This only
+     matters for a doctor without dates; none have any today.
+  3. When the doctor ends a call that connected, should the website
+     also set 'completed' automatically, like mobile? Or should the
+     website keep its manual "Mark Completed" button?
+
+========================================================================
+5. DATABASE CHANGES
+========================================================================
+
+Option A needs none.
+
+Separately, the two fixes already agreed for after the defense would
+each be a migration file. We will send you the SQL before applying it:
+
+  - "appointments: patient cancels own" gets
+    WITH CHECK (auth.uid() = patient_id AND status = 'cancelled'),
+    so a patient can only cancel, not change other columns.
+  - A server-side check on booking insert: the doctor accepts patients,
+    the date is one of the doctor's dates, and it is inside the
+    booking window.
+
+Nothing changes on the website or in the database before 1 Dec.
+
+-- CS web team

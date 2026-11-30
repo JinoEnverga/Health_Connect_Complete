@@ -1,15 +1,14 @@
 import React, { useState, useEffect } from 'react'
-import { Edit3, Save, X, Star, Clock, MapPin, Phone, CheckCircle, DollarSign } from 'lucide-react'
-import { Link } from 'react-router-dom'
+import { Edit3, Save, X, CheckCircle, MapPin, Plus } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
+import { manilaToday } from '../../lib/queue'
+import { isDate, sortSlots, EDITOR_SLOTS, SLOT_MINUTES } from '../../lib/slots'
 
-const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
-const DAY_FULL = { Mon:'Monday', Tue:'Tuesday', Wed:'Wednesday', Thu:'Thursday', Fri:'Friday', Sat:'Saturday', Sun:'Sunday' }
-// Mobile build 2009 saves EXACT DATES ('YYYY-MM-DD') in available_days; if a
-// row has any, the dates are the whole schedule and must not be replaced by
-// weekday names (shared rule A2 with the mobile app).
-const isDate = d => /^\d{4}-\d{2}-\d{2}$/.test(d)
+// Schedule = the mobile app's model (src/lib/slots.js): exact dates in
+// available_days + 30-minute start times in available_time_slots. The website
+// writes dates only, never weekday names. Old weekday-name rows are shown and
+// kept until the doctor adds a date.
 const fmtDate = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
 
 const SPECIALIZATIONS = [
@@ -25,6 +24,7 @@ export default function DoctorProfile() {
   const [error,     setError]     = useState('')
   const [success,   setSuccess]   = useState(false)
   const [docProf,   setDocProf]   = useState(null)
+  const [newDate,   setNewDate]   = useState('')
 
   const [form, setForm] = useState({
     first_name: '', last_name: '',
@@ -60,13 +60,25 @@ export default function DoctorProfile() {
     }
   }
 
-  function toggleDay(d) {
-    setForm(f => ({
-      ...f,
-      available_days: f.available_days.includes(DAY_FULL[d])
-        ? f.available_days.filter(x => x !== DAY_FULL[d])
-        : [...f.available_days, DAY_FULL[d]]
-    }))
+  const today = manilaToday()
+  const upcomingDates = [...new Set(form.available_days.filter(isDate))].filter(d => d >= today).sort()
+  const weekdayNames  = form.available_days.some(isDate) ? [] : form.available_days.filter(d => d && !isDate(d))
+  const slotList      = sortSlots(form.available_time_slots)
+
+  function addDate() {
+    if (!isDate(newDate) || newDate < today) return
+    // Dates win over weekday names: the first date replaces the weekday schedule.
+    setForm(f => ({ ...f, available_days: [...new Set([...f.available_days.filter(isDate), newDate])].sort() }))
+    setNewDate('')
+  }
+  function removeDate(d) {
+    setForm(f => ({ ...f, available_days: f.available_days.filter(x => x !== d) }))
+  }
+  function toggleSlot(s) {
+    setForm(f => {
+      const cur = sortSlots(f.available_time_slots)
+      return { ...f, available_time_slots: cur.includes(s) ? cur.filter(x => x !== s) : sortSlots([...cur, s]) }
+    })
   }
 
   async function handleSave() {
@@ -77,7 +89,10 @@ export default function DoctorProfile() {
         .eq('id', user.id)
       if (e1) throw e1
 
-      const usesDates = form.available_days.some(isDate)
+      // Dates only: sorted, no repeats, no past dates. A weekday-name row is
+      // left untouched unless the doctor added a date.
+      const hadDates  = (docProf?.available_days || []).some(isDate)
+      const usesDates = hadDates || form.available_days.some(isDate)
       const { error: e2 } = await supabase.from('doctor_profiles')
         .upsert({
           user_id:              user.id,
@@ -89,9 +104,8 @@ export default function DoctorProfile() {
           clinic_phone:         form.clinic_phone,
           consultation_fee:     form.consultation_fee ? parseFloat(form.consultation_fee) : 0,
           bio:                  form.bio,
-          // Dates set on the mobile app are left exactly as they are.
-          ...(usesDates ? {} : { available_days: form.available_days }),
-          available_time_slots: form.available_time_slots,
+          ...(usesDates ? { available_days: upcomingDates } : {}),
+          available_time_slots: slotList,
           is_accepting_patients: form.is_accepting_patients,
         }, { onConflict: 'user_id' })
       if (e2) throw e2
@@ -225,48 +239,65 @@ export default function DoctorProfile() {
           )}
         </div>
 
-        {/* Available Days */}
-        <div className="mb-5">
-          <h3 className="font-bold text-gray-800 mb-3 flex items-center gap-2 text-sm">
-            🕐 Available Days
-          </h3>
-          {form.available_days.some(isDate) ? (
-            <div>
+        {/* Schedule: dates + 30-minute times (same as the mobile app) */}
+        <div className="mb-5 space-y-4">
+          <div>
+            <h3 className="font-bold text-gray-800 mb-1 flex items-center gap-2 text-sm">🗓️ Available Dates</h3>
+            <p className="text-xs text-gray-400 mb-2">Patients on the website and the mobile app can book these dates.</p>
+            {upcomingDates.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {form.available_days.filter(isDate).sort().map(d => (
-                  <span key={d} className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-doctor-600 text-white">{fmtDate(d)}</span>
+                {upcomingDates.map(d => (
+                  <span key={d} className="flex items-center gap-1 pl-3 pr-2 py-1.5 rounded-xl text-sm font-semibold bg-doctor-600 text-white">
+                    {fmtDate(d)}
+                    {editing && (
+                      <button type="button" onClick={() => removeDate(d)} aria-label={`Remove ${fmtDate(d)}`}
+                        className="p-0.5 rounded-md hover:bg-white/20"><X className="w-3.5 h-3.5"/></button>
+                    )}
+                  </span>
                 ))}
               </div>
-              <p className="text-xs text-gray-400 mt-2">These exact dates were set in the mobile app. Change them there.</p>
-            </div>
-          ) : (
-          <div className="flex flex-wrap gap-2">
-            {DAYS.map(d => {
-              const active = form.available_days.includes(DAY_FULL[d])
-              return (
-                <button key={d} type="button"
-                  onClick={() => editing && toggleDay(d)}
-                  className={`px-4 py-2 rounded-xl text-sm font-semibold transition-all
-                    ${active
-                      ? 'bg-doctor-600 text-white shadow-sm'
-                      : 'bg-gray-100 text-gray-500'}
-                    ${editing ? 'cursor-pointer hover:opacity-80' : 'cursor-default'}
-                  `}>
-                  {d}
+            ) : weekdayNames.length > 0 ? (
+              <p className="text-sm text-gray-600">Every {weekdayNames.join(', ')} <span className="text-xs text-gray-400">(older weekday schedule)</span></p>
+            ) : (
+              <p className="text-sm text-gray-400">No upcoming dates. {editing ? 'Add one below.' : 'Edit your profile to add dates.'}</p>
+            )}
+            {editing && (
+              <div className="flex items-center gap-2 mt-3">
+                <input type="date" min={today} value={newDate} onChange={e => setNewDate(e.target.value)}
+                  aria-label="Date to add" className="input-doctor text-sm py-2 w-auto"/>
+                <button type="button" onClick={addDate} disabled={!newDate || newDate < today}
+                  className="btn-outline text-sm px-3 py-2 disabled:opacity-50">
+                  <Plus className="w-4 h-4"/> Add Date
                 </button>
-              )
-            })}
+                {weekdayNames.length > 0 && <p className="text-xs text-gray-400">Adding a date replaces the weekday schedule.</p>}
+              </div>
+            )}
           </div>
-          )}
-          {editing && !form.available_days.some(isDate) && <p className="text-xs text-gray-400 mt-2">Click to toggle available days</p>}
-        </div>
 
-        {/* Scheduling now lives on the Availability page (time blocks + queue) */}
-        <div className="mb-5 bg-doctor-50 border border-doctor-100 rounded-xl px-4 py-3 flex items-center justify-between gap-3">
-          <p className="text-sm text-doctor-800">
-            Patients book into your <span className="font-semibold">availability blocks</span> and get a queue number — no fixed time slots.
-          </p>
-          <Link to="/doctor/availability" className="text-sm font-semibold text-doctor-700 hover:underline shrink-0">Manage →</Link>
+          <div>
+            <h3 className="font-bold text-gray-800 mb-1 flex items-center gap-2 text-sm">🕐 Consultation Times</h3>
+            <p className="text-xs text-gray-400 mb-2">{SLOT_MINUTES} minutes each, the same times on every date above.</p>
+            {editing ? (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+                {sortSlots([...EDITOR_SLOTS, ...slotList]).map(s => {
+                  const on = slotList.includes(s)
+                  return (
+                    <button key={s} type="button" onClick={() => toggleSlot(s)} aria-pressed={on}
+                      className={`py-2 rounded-xl text-sm font-semibold border transition-all ${
+                        on ? 'bg-doctor-600 text-white border-doctor-600' : 'bg-white text-gray-500 border-gray-200 hover:border-doctor-300'}`}>
+                      {s}
+                    </button>
+                  )
+                })}
+              </div>
+            ) : slotList.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {slotList.map(s => <span key={s} className="px-3 py-1.5 rounded-xl text-sm font-semibold bg-doctor-50 text-doctor-700">{s}</span>)}
+              </div>
+            ) : (
+              <p className="text-sm text-gray-400">No times set.</p>
+            )}
+          </div>
         </div>
 
         {/* Profile Stats */}
