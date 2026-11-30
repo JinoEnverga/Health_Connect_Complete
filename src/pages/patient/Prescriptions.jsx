@@ -4,6 +4,7 @@ import { FileText, Lock, ChevronDown, ChevronLeft, ChevronRight, Info, Download,
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import DigitalPrescription from '../../components/shared/DigitalPrescription'
+import MarkedPagePrint from '../../components/patient/MarkedPagePrint'
 
 const STATUS_COLORS = {
   active:    'badge-active',
@@ -195,6 +196,9 @@ function RxCard({ rx, patient, onPrinted }) {
                   {details.markedUrl
                     ? <img src={details.markedUrl} alt="Prescription marked by the pharmacist" className="max-h-[32rem] w-auto max-w-full mx-auto rounded-lg"/>
                     : <p className="text-gray-400 text-xs px-1 pb-1">This page could not be loaded. Please try again.</p>}
+                  <div className="border-t border-gray-100 mt-2 pt-3 px-1 pb-1">
+                    <MarkedPagePrint rx={rx} imageUrl={details.markedUrl} onOfficialPrint={officialPrint}/>
+                  </div>
                 </div>
               ) : (<>
               {details.file_path && (
