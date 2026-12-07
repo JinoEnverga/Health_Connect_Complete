@@ -9,6 +9,15 @@ import { isDate, sortSlots, EDITOR_SLOTS, SLOT_MINUTES } from '../../lib/slots'
 // available_days + 30-minute start times in available_time_slots. The website
 // writes dates only, never weekday names. Old weekday-name rows are shown and
 // kept until the doctor adds a date.
+// license_number is UNIQUE and NOT NULL: an empty box keeps (or makes) a
+// placeholder instead of saving a blank.
+const isPendingLicense = v => !v || String(v).startsWith('PENDING-')
+function licenseToSave(typed, current) {
+  const t = String(typed || '').trim()
+  if (t) return t
+  return isPendingLicense(current) && current ? current : `PENDING-${crypto.randomUUID()}`
+}
+
 const fmtDate = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric' })
 
 const SPECIALIZATIONS = [
@@ -46,7 +55,8 @@ export default function DoctorProfile() {
         first_name:           profile?.first_name || '',
         last_name:            profile?.last_name  || '',
         specialization:       data.specialization || 'General Practice',
-        license_number:       data.license_number || '',
+        // New doctor accounts start with a placeholder 'PENDING-…' (unique column).
+        license_number:       isPendingLicense(data.license_number) ? '' : (data.license_number || ''),
         years_of_experience:  data.years_of_experience?.toString() || '',
         clinic_name:          data.clinic_name    || '',
         clinic_address:       data.clinic_address || '',
@@ -97,7 +107,7 @@ export default function DoctorProfile() {
         .upsert({
           user_id:              user.id,
           specialization:       form.specialization,
-          license_number:       form.license_number,
+          license_number:       licenseToSave(form.license_number, docProf?.license_number),
           years_of_experience:  form.years_of_experience ? parseInt(form.years_of_experience) : 0,
           clinic_name:          form.clinic_name,
           clinic_address:       form.clinic_address,
@@ -108,7 +118,10 @@ export default function DoctorProfile() {
           available_time_slots: slotList,
           is_accepting_patients: form.is_accepting_patients,
         }, { onConflict: 'user_id' })
-      if (e2) throw e2
+      if (e2) {
+        if (e2.code === '23505' && /license/i.test(e2.message)) throw new Error('This license number is already used by another doctor account. Please check it.')
+        throw e2
+      }
 
       await refreshProfile()
       await fetchProfile()
@@ -198,6 +211,22 @@ export default function DoctorProfile() {
                   onChange={e => setForm(f => ({...f, clinic_name: e.target.value}))} className="input-doctor text-sm py-2"/>
               </div>
               <div>
+                <label htmlFor="dp-license" className="block text-xs font-medium text-gray-600 mb-1">PRC License Number</label>
+                <input id="dp-license" placeholder="e.g. 0123456" value={form.license_number} maxLength={40}
+                  onChange={e => setForm(f => ({...f, license_number: e.target.value}))} className="input-doctor text-sm py-2"/>
+                <p className="text-[11px] text-gray-400 mt-0.5">Printed on your prescriptions.</p>
+              </div>
+              <div>
+                <label htmlFor="dp-clinic-phone" className="block text-xs font-medium text-gray-600 mb-1">Clinic Phone</label>
+                <input id="dp-clinic-phone" placeholder="e.g. 0917-000-0000" value={form.clinic_phone}
+                  onChange={e => setForm(f => ({...f, clinic_phone: e.target.value}))} className="input-doctor text-sm py-2"/>
+              </div>
+              <div className="sm:col-span-2">
+                <label htmlFor="dp-clinic-address" className="block text-xs font-medium text-gray-600 mb-1">Clinic Address</label>
+                <input id="dp-clinic-address" placeholder="e.g. Naga City, Camarines Sur" value={form.clinic_address}
+                  onChange={e => setForm(f => ({...f, clinic_address: e.target.value}))} className="input-doctor text-sm py-2"/>
+              </div>
+              <div>
                 <label className="block text-xs font-medium text-gray-600 mb-1">Years of Experience</label>
                 <input type="number" min="0" placeholder="e.g. 9" value={form.years_of_experience}
                   onChange={e => setForm(f => ({...f, years_of_experience: e.target.value}))} className="input-doctor text-sm py-2"/>
@@ -234,6 +263,9 @@ export default function DoctorProfile() {
             <div className="grid grid-cols-2 gap-y-3 gap-x-6 text-sm">
               <div><p className="text-xs text-gray-400">Experience</p><p className="font-semibold text-gray-800">{form.years_of_experience ? `${form.years_of_experience} years` : '—'}</p></div>
               <div><p className="text-xs text-gray-400">Fee</p><p className="font-semibold text-gray-800">{form.consultation_fee ? `₱${form.consultation_fee}` : '—'}</p></div>
+              <div><p className="text-xs text-gray-400">PRC License No.</p><p className={`font-semibold ${form.license_number ? 'text-gray-800' : 'text-amber-600'}`}>{form.license_number || 'Not set yet'}</p></div>
+              <div><p className="text-xs text-gray-400">Clinic Phone</p><p className="font-semibold text-gray-800">{form.clinic_phone || '—'}</p></div>
+              {form.clinic_address && <div className="col-span-2"><p className="text-xs text-gray-400">Clinic Address</p><p className="text-gray-700">{form.clinic_address}</p></div>}
               {form.bio && <div className="col-span-2"><p className="text-xs text-gray-400">Bio</p><p className="text-gray-700 leading-relaxed">{form.bio}</p></div>}
             </div>
           )}
