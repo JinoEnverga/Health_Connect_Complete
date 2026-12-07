@@ -8,6 +8,8 @@ import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
 import { isActive, statusMeta, estimateWindow, manilaToday, formatDate, formatSlot, formatDateTime } from '../../lib/queue'
 import { missedPointPassed } from '../../lib/slots'
+import { loadRebookStates } from '../../lib/rebook'
+import RebookPrompt from '../../components/patient/RebookPrompt'
 
 const TABS = ['All', 'Upcoming', 'Completed', 'Cancelled']
 const PAGE_SIZE = 8
@@ -55,6 +57,8 @@ export default function MyAppointments() {
   const [loading, setLoading] = useState(true)
   const [error, setError]     = useState('')
   const [cancelling, setCancelling] = useState(null)
+  const [rebook, setRebook]   = useState(() => new Map()) // appointment id -> rebook state
+  const [answering, setAnswering] = useState(null)       // appointment whose rebook request is open
 
   useEffect(() => { if (user) load() }, [user])
 
@@ -69,6 +73,7 @@ export default function MyAppointments() {
     if (err) setError(`Could not load appointments: ${err.message}`)
     setAppts(data || [])
     setLoading(false)
+    setRebook(await loadRebookStates((data || []).filter(a => ['upcoming', 'cancelled'].includes(a.status))))
   }
 
   async function cancel(a) {
@@ -111,6 +116,11 @@ export default function MyAppointments() {
 
   return (
     <div className="space-y-5">
+      {answering && (
+        <RebookPrompt appt={answering} state={rebook.get(answering.id)} doctorName={doctorName(answering)} userId={user.id}
+          onAnswered={() => { setAnswering(null); load() }}
+          onClose={() => setAnswering(null)}/>
+      )}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">My Appointments</h1>
@@ -185,6 +195,12 @@ export default function MyAppointments() {
                         <p className="font-semibold text-gray-900 text-sm truncate">{doctorName(a)}</p>
                         {a.id === upNextId && <span className="text-[10px] font-bold uppercase tracking-wide bg-patient-100 text-patient-700 px-1.5 py-0.5 rounded">Up next</span>}
                         {live && isToday && a.id !== upNextId && <span className="text-[10px] font-bold uppercase tracking-wide bg-patient-50 text-patient-600 px-1.5 py-0.5 rounded">Today</span>}
+                        {rebook.get(a.id)?.kind === 'pending' && (
+                          <button onClick={() => setAnswering(a)}
+                            className="text-[10px] font-bold uppercase tracking-wide bg-amber-100 text-amber-800 hover:bg-amber-200 px-1.5 py-0.5 rounded">
+                            New time — please confirm · Answer
+                          </button>
+                        )}
                       </div>
                       <p className="text-xs text-patient-600 font-medium truncate">{specialization(a)}</p>
                       <p className="text-xs text-gray-500 truncate">

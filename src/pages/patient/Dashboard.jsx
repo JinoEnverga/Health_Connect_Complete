@@ -6,6 +6,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import QueueStatusCard from '../../components/patient/QueueStatusCard'
 import { isActive, statusMeta, relativeDay } from '../../lib/queue'
 import AnnouncementsFeed from '../../components/shared/AnnouncementsFeed'
+import RebookPrompt, { usePendingRebooks, doctorNameOf, laterKey } from '../../components/patient/RebookPrompt'
 
 function StatCard({ icon: Icon, value, label, sub, color }) {
   return (
@@ -43,6 +44,12 @@ export default function PatientDashboard() {
   const [latestVitals, setLatestVitals]   = useState(null)
   const [loading, setLoading] = useState(true)
 
+  // A doctor moved a booking ("Rebook request"): ask, like the mobile pop-up.
+  const { pending: rebooks, reload: reloadRebooks, isLater } = usePendingRebooks(user?.id)
+  const [closedRebooks, setClosedRebooks] = useState(() => new Set())
+  const askRebook = rebooks.find(r => !isLater(r.appt, r.state) && !closedRebooks.has(laterKey(r.appt, r.state)))
+  const closeRebook = r => setClosedRebooks(s => new Set(s).add(laterKey(r.appt, r.state)))
+
   const hour  = new Date().getHours()
   const greet = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
   const emoji = hour < 12 ? '☀️' : hour < 17 ? '🌤️' : '🌙'
@@ -75,6 +82,11 @@ export default function PatientDashboard() {
 
   return (
     <div className="space-y-6">
+      {askRebook && (
+        <RebookPrompt appt={askRebook.appt} state={askRebook.state} doctorName={doctorNameOf(askRebook.appt)} userId={user.id}
+          onAnswered={() => { closeRebook(askRebook); reloadRebooks() }}
+          onClose={() => closeRebook(askRebook)}/>
+      )}
       <AnnouncementsFeed tone="patient"/>
       {/* Hero banner */}
       <div className="bg-gradient-to-r from-patient-700 to-patient-500 rounded-2xl p-6 text-white relative overflow-hidden">

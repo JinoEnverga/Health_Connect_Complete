@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react'
 import {
   Calendar, RefreshCw, Search, CheckCircle, XCircle, FileText, ChevronDown, ChevronLeft, ChevronRight,
-  Video, PlayCircle, BadgeCheck, Clock, Mail, Phone, StickyNote, UserX,
+  Video, PlayCircle, BadgeCheck, Clock, Mail, Phone, StickyNote, UserX, CalendarClock, RotateCw,
 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../contexts/AuthContext'
@@ -10,6 +10,8 @@ import { isActive, statusMeta, formatDay, formatTimestamp, formatSlot, manilaTod
 import { postSystemMessage, SYSTEM, FEE_PREFIX, formatFee } from '../../lib/chatSystem'
 import { displayName, initialsOf } from '../../lib/names'
 import { missedPointPassed } from '../../lib/slots'
+import { loadRebookStates, canMove } from '../../lib/rebook'
+import MoveBookingModal from '../../components/doctor/MoveBookingModal'
 
 const TABS = ['All', 'Upcoming', 'Completed', 'Cancelled']
 const PAGE_SIZE = 8
@@ -71,6 +73,9 @@ export default function DoctorAppointments() {
   const [actionError, setActionError] = useState('')
   const [accepted, setAccepted] = useState(() => new Set()) // appointment ids with the fee line posted
   const [accepting, setAccepting] = useState(null)
+  const [rebook, setRebook]     = useState(() => new Map()) // appointment id -> rebook state
+  const [moving, setMoving]     = useState(null)            // booking in the "Move to another day" window
+  const [resend, setResend]     = useState({})              // id -> request line that failed to post
 
   useEffect(() => { if (user) load() }, [user])
   useEffect(() => { setPage(0); setExpanded(null) }, [tab, search])
@@ -85,6 +90,7 @@ export default function DoctorAppointments() {
     setAppts(data || [])
     setLoading(false)
     loadAccepted(data || [])
+    loadRebookStates((data || []).filter(a => ['upcoming', 'cancelled'].includes(a.status))).then(setRebook)
   }
 
   // "Accepted" = the doctor's 'Booking accepted · Consultation fee: …' line
@@ -141,6 +147,20 @@ export default function DoctorAppointments() {
       setNotes(n => { const { [id]: _, ...rest } = n; return rest })
     }
     setUpdating(null)
+  }
+
+  // Move worked; if the chat line didn't post, offer "Send again" (it does
+  // not move the booking a second time).
+  function afterMove(id, res) {
+    setMoving(null)
+    setResend(r => { const { [id]: _, ...rest } = r; return res.posted ? rest : { ...rest, [id]: res.line } })
+    if (!res.posted) setActionError('The booking was moved, but the message to the patient was not sent. Use "Send again".')
+    load()
+  }
+  async function sendAgain(a) {
+    const ok = await postSystemMessage(a.id, user.id, resend[a.id])
+    if (ok) { setResend(r => { const { [a.id]: _, ...rest } = r; return rest }); setActionError(''); load() }
+    else setActionError('Could not send the message. Please try again.')
   }
 
   function toggleNotes(id) {
@@ -274,6 +294,18 @@ export default function DoctorAppointments() {
                 className={`${btn} text-gray-500 hover:bg-gray-100 disabled:hover:bg-transparent`}>
                 <UserX className="w-3.5 h-3.5"/> No Show
               </button>
+              {/* Rebook request (shared with mobile): the doctor can't make it. */}
+              {canMove(a) && (
+                <button onClick={() => { setActionError(''); setMoving(a) }} disabled={busy}
+                  className={`${btn} border border-amber-200 text-amber-700 hover:bg-amber-50`}>
+                  <CalendarClock className="w-3.5 h-3.5"/> Move to another day
+                </button>
+              )}
+              {resend[a.id] && (
+                <button onClick={() => sendAgain(a)} className={`${btn} bg-amber-500 hover:bg-amber-600 text-white`}>
+                  <RotateCw className="w-3.5 h-3.5"/> Send again
+                </button>
+              )}
             </>
           )}
 
@@ -323,6 +355,10 @@ export default function DoctorAppointments() {
 
   return (
     <div className="space-y-5">
+      {moving && (
+        <MoveBookingModal appt={moving} doctorId={user.id} patientName={displayName(moving.patient, 'Patient')}
+          onClose={() => setMoving(null)} onMoved={res => afterMove(moving.id, res)}/>
+      )}
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -404,6 +440,12 @@ export default function DoctorAppointments() {
                         ? <p className="text-xs text-gray-500 truncate">“{a.chief_complaint}”</p>
                         : <p className="text-xs text-gray-300 truncate">No patient note</p>}
                     </div>
+                    {rebook.get(a.id)?.kind === 'pending' && (
+                      <span className="hidden sm:inline text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-amber-100 text-amber-800">Moved · waiting for patient</span>
+                    )}
+                    {rebook.get(a.id)?.kind === 'accepted' && a.status === 'upcoming' && (
+                      <span className="hidden sm:inline text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0 bg-green-100 text-green-700">Patient confirmed</span>
+                    )}
                     <span className={`ml-auto md:ml-0 text-xs font-bold px-2.5 py-1 rounded-full shrink-0 ${s.cls}`}>
                       {s.label}
                     </span>

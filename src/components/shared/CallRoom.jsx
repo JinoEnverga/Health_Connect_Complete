@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { Video, VideoOff, Mic, MicOff, PhoneOff, MessageSquare, Send, AlertTriangle, ArrowLeft, RotateCw, CheckCheck, Check, BellRing, Receipt } from 'lucide-react'
+import { Video, VideoOff, Mic, MicOff, PhoneOff, MessageSquare, Send, AlertTriangle, ArrowLeft, RotateCw, CheckCheck, Check, BellRing, Receipt, CalendarClock } from 'lucide-react'
 import useAgoraCall from '../../hooks/useAgoraCall'
 import { agoraChannelFor } from '../../lib/agora'
 import useConsultationChat from '../../hooks/useConsultationChat'
@@ -9,6 +9,8 @@ import CallQueueControls from '../doctor/CallQueueControls'
 import { useAuth } from '../../contexts/AuthContext'
 import { postSystemMessage, SYSTEM, formatCallDuration, isFeeLine, FEE_PREFIX } from '../../lib/chatSystem'
 import { manilaToday } from '../../lib/queue'
+import { isRebookLine, rebookState, oldWhenOf, REBOOK_REQUEST, REBOOK_ACCEPTED } from '../../lib/rebook'
+import RebookPrompt from '../patient/RebookPrompt'
 
 const STATUS_LABEL = {
   waiting:      'Waiting for the other person...',
@@ -62,6 +64,7 @@ export default function CallRoom({ appointment, user, isDoctor, onBack, onOpenAp
   const inCall     = useRef(false)   // have we logged 'start' without a matching 'leave'?
   const tokenRef   = useRef(null)    // for the keepalive 'leave' on tab close
   const loggedErr  = useRef('')
+  const [rebookAppt, setRebookAppt] = useState(null) // patient answering a rebook request (fresh booking row)
 
   // The chat hook also fetches the consultation room, whose room_id names
   // the shared Agora channel.
@@ -207,10 +210,21 @@ export default function CallRoom({ appointment, user, isDoctor, onBack, onOpenAp
   }
 
   const lastMineId = [...chat.messages].reverse().find(m => m.sender_id === user.id && !m._state)?.id
+  // Rebook request (shared with mobile): the latest valid line decides.
+  const rebook = rebookState(chat.messages, appointment)
+  async function openRebookAnswer() {
+    // The new time comes from the booking row, never from the chat text.
+    const { data } = await supabase.from('appointments').select('*').eq('id', appointment.id).maybeSingle()
+    if (data?.status === 'upcoming') setRebookAppt(data)
+  }
   const chatStatus = CHAT_STATUS[chat.status] || CHAT_STATUS.connecting
 
   return (
     <div className="space-y-4">
+      {rebookAppt && (
+        <RebookPrompt appt={rebookAppt} state={rebook} doctorName={otherName} userId={user.id}
+          onAnswered={() => setRebookAppt(null)} onClose={() => setRebookAppt(null)}/>
+      )}
       <div className="flex items-center gap-3">
         {onBack && (
           <button onClick={handleBack} className="p-2 hover:bg-gray-100 rounded-xl transition-colors shrink-0" aria-label="Back">
@@ -370,6 +384,39 @@ export default function CallRoom({ appointment, user, isDoctor, onBack, onOpenAp
                         <Receipt className="w-3.5 h-3.5"/> Booking accepted
                       </p>
                       <p className="text-sm text-emerald-900">Consultation fee: <strong>{m.content.slice(FEE_PREFIX.length)}</strong></p>
+                    </div>
+                  )
+                }
+                // Rebook lines: a request counts only from the doctor, an answer
+                // only from the patient (anyone else's copy shows as plain text).
+                const fromDoctor = m.sender_id === appointment.doctor_id, fromPatient = m.sender_id === appointment.patient_id
+                if (isRebookLine(m) && (m.content.startsWith(REBOOK_REQUEST) ? fromDoctor : fromPatient)) {
+                  if (m.content.startsWith(REBOOK_REQUEST)) {
+                    const open = rebook?.kind === 'pending' && rebook.line === m
+                    return (
+                      <div key={m.id} className="mx-auto max-w-[85%] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-center">
+                        <p className="text-xs font-semibold text-amber-800 flex items-center justify-center gap-1.5">
+                          <CalendarClock className="w-3.5 h-3.5"/> Rebook request
+                        </p>
+                        <p className="text-sm text-amber-900">
+                          The doctor is not available on {oldWhenOf(m.content) || 'the booked time'}. A new time was proposed.
+                        </p>
+                        {open && !isDoctor && (
+                          <button onClick={openRebookAnswer} className="mt-1.5 text-xs font-semibold bg-amber-500 hover:bg-amber-600 text-white px-3 py-1 rounded-lg">Answer</button>
+                        )}
+                        {open && isDoctor && <p className="text-[11px] text-amber-700 mt-1">Waiting for the patient</p>}
+                      </div>
+                    )
+                  }
+                  const accepted = m.content.startsWith(REBOOK_ACCEPTED)
+                  return (
+                    <div key={m.id} className={`mx-auto max-w-[85%] rounded-xl px-3 py-2 text-center border ${accepted ? 'bg-green-50 border-green-200' : 'bg-gray-50 border-gray-200'}`}>
+                      <p className={`text-xs font-semibold ${accepted ? 'text-green-800' : 'text-gray-700'}`}>
+                        {accepted ? 'New time confirmed' : 'New time declined'}
+                      </p>
+                      <p className={`text-sm ${accepted ? 'text-green-900' : 'text-gray-700'}`}>
+                        {accepted ? m.content.slice(REBOOK_ACCEPTED.length) : 'The patient will choose another time'}
+                      </p>
                     </div>
                   )
                 }
